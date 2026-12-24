@@ -1,4 +1,3 @@
-
 import streamlit as st
 import pandas as pd
 import numpy as np
@@ -19,7 +18,12 @@ st.write(
 )
 
 # LOAD DATASET FROM GITHUB
-DATA_URL = "https://raw.githubusercontent.com/Harshadashinde4398/system-capacity-care-load-analytics-/main/HHS_Unaccompanied_Alien_Children_Program.csv"
+DATA_URL = (
+    "https://raw.githubusercontent.com/"
+    "Harshadashinde4398/system-capacity-care-load-analytics-/"
+    "main/HHS_Unaccompanied_Alien_Children_Program.csv"
+)
+
 
 @st.cache_data
 def load_data():
@@ -42,7 +46,9 @@ def load_data():
 
     for col in numeric_columns:
         df[col] = pd.to_numeric(
-            df[col].astype(str).str.replace(",", "", regex=False),
+            df[col].astype(str).str.replace(
+                ",", "", regex=False
+            ),
             errors="coerce"
         )
 
@@ -60,6 +66,28 @@ def load_data():
     return df
 
 
+# TIME PERIOD AGGREGATION
+def aggregate_data(data, columns, method, granularity):
+
+    chart_data = data.set_index("Date")[columns].sort_index()
+
+    if granularity == "Daily":
+        return chart_data
+
+    if granularity == "Monthly":
+        frequency = "MS"
+
+    else:
+        frequency = "YS"
+
+    if method == "sum":
+        result = chart_data.resample(frequency).sum()
+    else:
+        result = chart_data.resample(frequency).mean()
+
+    return result.dropna(how="all")
+
+
 try:
 
     df = load_data()
@@ -69,7 +97,7 @@ try:
     # SIDEBAR FILTERS
     st.sidebar.header("Dashboard Filters")
 
-    start_date, end_date = st.sidebar.date_input(
+    date_range = st.sidebar.date_input(
         "Select Date Range",
         value=(
             df["Date"].min().date(),
@@ -78,6 +106,16 @@ try:
         min_value=df["Date"].min().date(),
         max_value=df["Date"].max().date()
     )
+
+    if isinstance(date_range, (tuple, list)):
+
+        if len(date_range) == 2:
+            start_date, end_date = date_range
+        else:
+            start_date = end_date = date_range[0]
+
+    else:
+        start_date = end_date = date_range
 
     filtered_df = df[
         (df["Date"].dt.date >= start_date)
@@ -107,6 +145,18 @@ try:
         ["Daily", "Monthly", "Yearly"]
     )
 
+    # COLUMN GROUPS
+    stock_columns = [
+        "Children in CBP custody",
+        "Children in HHS Care"
+    ]
+
+    flow_columns = [
+        "Children apprehended and placed in CBP custody*",
+        "Children transferred out of CBP custody",
+        "Children discharged from HHS Care"
+    ]
+
     # DATASET OVERVIEW
     st.subheader("Dataset Overview")
 
@@ -115,7 +165,7 @@ try:
     col1.metric("Total Records", len(df))
     col2.metric("Filtered Records", len(filtered_df))
 
-    # KPI CARDS
+    # KEY PERFORMANCE INDICATORS
     st.subheader("Key Performance Indicators")
 
     col1, col2, col3, col4 = st.columns(4)
@@ -143,40 +193,47 @@ try:
     # SELECTED METRIC TREND
     st.subheader(f"{selected_metric} Trend")
 
-    chart_df = filtered_df.set_index("Date")[[selected_metric]]
+    if selected_metric in flow_columns:
+        selected_method = "sum"
+    else:
+        selected_method = "mean"
 
-    if granularity == "Monthly":
-        chart_df = chart_df.resample("ME").mean()
+    trend_df = aggregate_data(
+        filtered_df,
+        [selected_metric],
+        selected_method,
+        granularity
+    )
 
-    elif granularity == "Yearly":
-        chart_df = chart_df.resample("YE").mean()
-
-    st.line_chart(chart_df)
+    st.line_chart(trend_df)
 
     # CBP VS HHS COMPARISON
     st.subheader("CBP Custody vs HHS Care")
 
-    comparison_df = filtered_df.set_index("Date")[
-        ["Children in CBP custody", "Children in HHS Care"]
-    ]
+    comparison_df = aggregate_data(
+        filtered_df,
+        stock_columns,
+        "mean",
+        granularity
+    )
 
     st.line_chart(comparison_df)
 
-    # INTAKE TRANSFER DISCHARGE ANALYSIS
+    # INTAKE, TRANSFER AND DISCHARGE ANALYSIS
     st.subheader("Intake, Transfer and Discharge Analysis")
 
-    flow_columns = [
-        "Children apprehended and placed in CBP custody*",
-        "Children transferred out of CBP custody",
-        "Children discharged from HHS Care"
-    ]
+    st.write(f"{granularity} Flow Analysis")
 
-    st.write("Daily Flow Analysis")
-
-    st.line_chart(
-        filtered_df.set_index("Date")[flow_columns]
+    flow_chart_df = aggregate_data(
+        filtered_df,
+        flow_columns,
+        "sum",
+        granularity
     )
 
+    st.line_chart(flow_chart_df)
+
+    # AVERAGE DAILY FLOW
     st.write("Average Daily Flow")
 
     flow_summary = (
@@ -209,9 +266,14 @@ try:
         - filtered_df["Children discharged from HHS Care"]
     )
 
-    st.line_chart(
-        filtered_df.set_index("Date")[["Net Intake Pressure"]]
+    pressure_df = aggregate_data(
+        filtered_df,
+        ["Net Intake Pressure"],
+        "sum",
+        granularity
     )
+
+    st.line_chart(pressure_df)
 
     # FILTERED DATASET
     st.subheader("Filtered Dataset")
@@ -221,7 +283,7 @@ try:
         use_container_width=True
     )
 
-    # DOWNLOAD DATA
+    # DOWNLOAD FILTERED DATA
     csv_data = filtered_df.to_csv(index=False)
 
     st.download_button(
