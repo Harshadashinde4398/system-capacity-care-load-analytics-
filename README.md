@@ -90,7 +90,7 @@ Managing the care of unaccompanied children involves monitoring custody levels, 
 
 ## Project Repository
 
-[GitHub Repository](https://github.com/Harshadashinde4398/system-capacity-care-load-analytics-)
+[View GitHub Repository](https://github.com/Harshadashinde4398/system-capacity-care-load-analytics-)
 
 ## Project Documentation
 
