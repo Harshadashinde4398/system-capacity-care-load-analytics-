@@ -1,40 +1,143 @@
 import streamlit as st
 import pandas as pd
 import numpy as np
+import plotly.express as px
+import plotly.graph_objects as go
 
-# PAGE CONFIGURATION
 st.set_page_config(
     page_title="System Capacity & Care Load Analytics",
     page_icon="📊",
-    layout="wide"
+    layout="wide",
+    initial_sidebar_state="expanded"
 )
 
-st.title("System Capacity & Care Load Analytics")
-st.subheader("Unaccompanied Children Care Program")
+# ---------------- CUSTOM DARK UI ----------------
+st.markdown("""
+<style>
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
 
-st.write(
-    "This dashboard analyzes CBP custody, HHS care, "
-    "transfers, discharges and total system load."
-)
+.stApp {
+    background: #0b1120;
+    color: #edf4ff;
+    font-family: 'DM Sans', sans-serif;
+}
 
-# LOAD DATASET FROM GITHUB
-DATA_URL = (
-    "https://raw.githubusercontent.com/"
-    "Harshadashinde4398/system-capacity-care-load-analytics-/"
-    "main/HHS_Unaccompanied_Alien_Children_Program.csv"
-)
+[data-testid="stSidebar"] {
+    background: #101b2d;
+    border-right: 1px solid #26364d;
+}
+
+.block-container {
+    padding-top: 2rem;
+    max-width: 1500px;
+}
+
+h1, h2, h3 {
+    color: #f1f5f9 !important;
+    font-family: 'Space Grotesk', sans-serif;
+}
+
+[data-testid="stMetric"] {
+    background: linear-gradient(145deg,#192940,#111c2f);
+    border: 1px solid #2b3d56;
+    padding: 20px;
+    border-radius: 16px;
+    box-shadow: 0 8px 25px rgba(0,0,0,.2);
+}
+
+[data-testid="stMetricLabel"] {
+    color: #9fb1ca !important;
+}
+
+[data-testid="stMetricValue"] {
+    color: #ffffff !important;
+    font-weight: 700;
+}
+
+.stButton button, .stDownloadButton button {
+    background: #0d9488;
+    color: white;
+    border: none;
+    border-radius: 9px;
+    font-weight: 600;
+}
+
+.stButton button:hover, .stDownloadButton button:hover {
+    background: #14b8a6;
+    color: white;
+}
+
+div[data-baseweb="select"] > div {
+    background: #16243a;
+    border-color: #34445d;
+}
+
+hr {
+    border-color: #26364d;
+}
+
+.hero {
+    background: linear-gradient(110deg,#142b3d,#172746,#20264a);
+    padding: 28px;
+    border-radius: 20px;
+    border: 1px solid #30445e;
+    margin-bottom: 25px;
+}
+
+.hero h1 {
+    font-size: 34px;
+    margin-bottom: 8px;
+}
+
+.hero p {
+    color: #a8bad2;
+    font-size: 15px;
+}
+
+.section-title {
+    font-size: 21px;
+    font-weight: 700;
+    color: #edf4ff;
+    margin-top: 18px;
+    margin-bottom: 12px;
+}
+
+.section-subtitle {
+    color: #91a3bd;
+    font-size: 13px;
+    margin-bottom: 15px;
+}
+
+[data-testid="stTabs"] button {
+    color: #a8bad2;
+    font-weight: 600;
+}
+
+[data-testid="stTabs"] button[aria-selected="true"] {
+    color: #2dd4bf;
+}
+
+[data-testid="stDataFrame"] {
+    border: 1px solid #2b3d56;
+    border-radius: 12px;
+}
+
+</style>
+""", unsafe_allow_html=True)
 
 
+# ---------------- DATA LOADING ----------------
 @st.cache_data
 def load_data():
 
-    df = pd.read_csv(DATA_URL)
+    url = "https://raw.githubusercontent.com/Harshadashinde4398/system-capacity-care-load-analytics-/main/HHS_Unaccompanied_Alien_Children_Program.csv"
 
-    df = df.dropna(how="all").drop_duplicates()
+    data = pd.read_csv(url)
 
-    df["Date"] = pd.to_datetime(
-        df["Date"], errors="coerce"
-    )
+    data = data.drop_duplicates()
+    data = data.dropna(how="all")
+
+    data["Date"] = pd.to_datetime(data["Date"], errors="coerce")
 
     numeric_columns = [
         "Children apprehended and placed in CBP custody*",
@@ -45,254 +148,466 @@ def load_data():
     ]
 
     for col in numeric_columns:
-        df[col] = pd.to_numeric(
-            df[col].astype(str).str.replace(
-                ",", "", regex=False
-            ),
-            errors="coerce"
+        data[col] = pd.to_numeric(data[col], errors="coerce")
+
+    data = data.dropna(subset=["Date"] + numeric_columns)
+
+    data["Total System Load"] = (
+        data["Children in CBP custody"] +
+        data["Children in HHS Care"]
+    )
+
+    data["Transfer–Discharge Difference"] = (
+        data["Children transferred out of CBP custody"] -
+        data["Children discharged from HHS Care"]
+    )
+
+    return data.sort_values("Date").reset_index(drop=True)
+
+
+df = load_data()
+
+
+# ---------------- SIDEBAR ----------------
+with st.sidebar:
+
+    st.markdown("## 📊 SYSTEM ANALYTICS")
+    st.caption("CAPACITY & CARE LOAD MONITORING")
+
+    st.divider()
+
+    st.markdown("### ⚙️ Dashboard Filters")
+
+    min_date = df["Date"].min().date()
+    max_date = df["Date"].max().date()
+
+    date_range = st.date_input(
+        "📅 Select Date Range",
+        value=(min_date, max_date),
+        min_value=min_date,
+        max_value=max_date
+    )
+
+    metric = st.selectbox(
+        "📈 Select Main Metric",
+        [
+            "Total System Load",
+            "Children in CBP custody",
+            "Children in HHS Care",
+            "Children apprehended and placed in CBP custody*",
+            "Children transferred out of CBP custody",
+            "Children discharged from HHS Care"
+        ]
+    )
+
+    period = st.selectbox(
+        "🗓️ Analysis Period",
+        ["Daily", "Monthly", "Yearly"],
+        index=1
+    )
+
+    st.divider()
+
+    st.markdown("### About Project")
+    st.caption(
+        "An interactive data analytics dashboard "
+        "to explore system capacity, custody and care trends."
+    )
+
+
+# ---------------- FILTER DATA ----------------
+if isinstance(date_range, (tuple, list)) and len(date_range) == 2:
+    start_date, end_date = date_range
+elif isinstance(date_range, (tuple, list)) and len(date_range) == 1:
+    start_date = end_date = date_range[0]
+else:
+    start_date = end_date = date_range
+
+if start_date > end_date:
+    start_date, end_date = end_date, start_date
+
+filtered = df[
+    (df["Date"].dt.date >= start_date) &
+    (df["Date"].dt.date <= end_date)
+].copy()
+
+if filtered.empty:
+    st.warning("No data available for the selected date range.")
+    st.stop()
+
+
+# ---------------- HERO HEADER ----------------
+st.markdown(f"""
+<div class="hero">
+    <h1>System Capacity & Care Load Analytics</h1>
+    <p>
+        Unaccompanied Children Care Program |
+        Interactive Data Analytics Dashboard
+    </p>
+    <p>
+        📅 {start_date.strftime('%d %b %Y')}
+        — {end_date.strftime('%d %b %Y')}
+    </p>
+</div>
+""", unsafe_allow_html=True)
+
+
+# ---------------- DATA SNAPSHOT ----------------
+st.markdown('<div class="section-title">📌 Dataset Overview</div>', unsafe_allow_html=True)
+
+a, b, c = st.columns(3)
+
+with a:
+    st.metric("Total Records", f"{len(df):,}")
+
+with b:
+    st.metric("Filtered Records", f"{len(filtered):,}")
+
+with c:
+    st.metric("Available Date Range", f"{min_date:%b %Y} – {max_date:%b %Y}")
+
+
+# ---------------- KPI CARDS ----------------
+st.markdown('<div class="section-title">📊 Key Performance Indicators</div>', unsafe_allow_html=True)
+
+avg_load = filtered["Total System Load"].mean()
+max_load = filtered["Total System Load"].max()
+avg_cbp = filtered["Children in CBP custody"].mean()
+avg_hhs = filtered["Children in HHS Care"].mean()
+
+k1, k2, k3, k4 = st.columns(4)
+
+k1.metric("Average System Load", f"{avg_load:,.0f}")
+k2.metric("Peak System Load", f"{max_load:,.0f}")
+k3.metric("Average CBP Custody", f"{avg_cbp:,.0f}")
+k4.metric("Average HHS Care", f"{avg_hhs:,.0f}")
+
+
+# ---------------- AGGREGATION ----------------
+stock_columns = [
+    "Children in CBP custody",
+    "Children in HHS Care"
+]
+
+flow_columns = [
+    "Children apprehended and placed in CBP custody*",
+    "Children transferred out of CBP custody",
+    "Children discharged from HHS Care"
+]
+
+frequency = {
+    "Daily": "D",
+    "Monthly": "MS",
+    "Yearly": "YS"
+}[period]
+
+
+def aggregate_stock(data, columns):
+    if period == "Daily":
+        return data.set_index("Date")[columns]
+    return data.set_index("Date")[columns].resample(frequency).mean()
+
+
+def aggregate_flow(data, columns):
+    if period == "Daily":
+        return data.set_index("Date")[columns]
+    return data.set_index("Date")[columns].resample(frequency).sum(min_count=1)
+
+
+# ---------------- TABS ----------------
+tab1, tab2, tab3 = st.tabs([
+    "📈 Trends & Comparison",
+    "🔄 Operational Analysis",
+    "📋 Data Explorer"
+])
+
+
+# =====================================================
+# TAB 1: TRENDS
+# =====================================================
+with tab1:
+
+    st.markdown('<div class="section-title">📈 Trend Analysis</div>', unsafe_allow_html=True)
+
+    st.markdown(
+        '<div class="section-subtitle">Explore changes in the selected metric over time.</div>',
+        unsafe_allow_html=True
+    )
+
+    if metric in flow_columns:
+        trend = aggregate_flow(filtered, [metric])
+    else:
+        trend = aggregate_stock(filtered, [metric])
+
+    trend = trend.reset_index()
+
+    fig = px.line(
+        trend,
+        x="Date",
+        y=metric,
+        markers=True,
+        color_discrete_sequence=["#2dd4bf"],
+        template="plotly_dark"
+    )
+
+    fig.update_traces(line=dict(width=3), marker=dict(size=6))
+
+    fig.update_layout(
+        height=400,
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        font_color="#dce8f8",
+        hovermode="x unified"
+    )
+
+    st.plotly_chart(fig, use_container_width=True)
+
+    st.divider()
+
+    left, right = st.columns(2)
+
+    with left:
+
+        st.markdown("### CBP vs HHS Care Comparison")
+
+        comparison = aggregate_stock(filtered, stock_columns).reset_index()
+
+        comparison_long = comparison.melt(
+            id_vars="Date",
+            var_name="Care Category",
+            value_name="Children"
         )
 
-    df = df.dropna(
-        subset=["Date"] + numeric_columns
+        comparison_long["Care Category"] = comparison_long["Care Category"].replace({
+            "Children in CBP custody": "CBP Custody",
+            "Children in HHS Care": "HHS Care"
+        })
+
+        fig2 = px.line(
+            comparison_long,
+            x="Date",
+            y="Children",
+            color="Care Category",
+            markers=True,
+            color_discrete_sequence=["#60a5fa", "#2dd4bf"],
+            template="plotly_dark"
+        )
+
+        fig2.update_layout(
+            height=350,
+            paper_bgcolor="rgba(0,0,0,0)",
+            plot_bgcolor="rgba(0,0,0,0)"
+        )
+
+        st.plotly_chart(fig2, use_container_width=True)
+
+    with right:
+
+        st.markdown("### Care Distribution")
+
+        latest = filtered.sort_values("Date").iloc[-1]
+
+        pie_data = pd.DataFrame({
+            "Category": ["CBP Custody", "HHS Care"],
+            "Children": [
+                latest["Children in CBP custody"],
+                latest["Children in HHS Care"]
+            ]
+        })
+
+        fig3 = px.pie(
+            pie_data,
+            names="Category",
+            values="Children",
+            hole=0.65,
+            color_discrete_sequence=["#60a5fa", "#2dd4bf"],
+            template="plotly_dark"
+        )
+
+        fig3.update_layout(
+            height=350,
+            paper_bgcolor="rgba(0,0,0,0)",
+            plot_bgcolor="rgba(0,0,0,0)"
+        )
+
+        st.plotly_chart(fig3, use_container_width=True)
+
+        st.caption(f"Latest selected record: {latest['Date'].strftime('%d %B %Y')}")
+
+
+# =====================================================
+# TAB 2: OPERATIONAL ANALYSIS
+# =====================================================
+with tab2:
+
+    st.markdown('<div class="section-title">🔄 Operational Flow Analysis</div>', unsafe_allow_html=True)
+
+    st.markdown(
+        '<div class="section-subtitle">Understand apprehensions, transfers and discharges.</div>',
+        unsafe_allow_html=True
     )
 
-    df = df.sort_values("Date").reset_index(drop=True)
+    flow_data = aggregate_flow(filtered, flow_columns).reset_index()
 
-    df["Total System Load"] = (
-        df["Children in CBP custody"]
-        + df["Children in HHS Care"]
+    flow_long = flow_data.melt(
+        id_vars="Date",
+        var_name="Flow Category",
+        value_name="Children"
     )
 
-    return df
+    flow_long["Flow Category"] = flow_long["Flow Category"].replace({
+        flow_columns[0]: "New CBP Apprehensions",
+        flow_columns[1]: "Transfers from CBP",
+        flow_columns[2]: "HHS Discharges"
+    })
 
-
-# TIME PERIOD AGGREGATION
-def aggregate_data(data, columns, method, granularity):
-
-    chart_data = data.set_index("Date")[columns].sort_index()
-
-    if granularity == "Daily":
-        return chart_data
-
-    if granularity == "Monthly":
-        frequency = "MS"
-
-    else:
-        frequency = "YS"
-
-    if method == "sum":
-        result = chart_data.resample(frequency).sum()
-    else:
-        result = chart_data.resample(frequency).mean()
-
-    return result.dropna(how="all")
-
-
-try:
-
-    df = load_data()
-
-    st.success("Dataset loaded automatically from GitHub!")
-
-    # SIDEBAR FILTERS
-    st.sidebar.header("Dashboard Filters")
-
-    date_range = st.sidebar.date_input(
-        "Select Date Range",
-        value=(
-            df["Date"].min().date(),
-            df["Date"].max().date()
-        ),
-        min_value=df["Date"].min().date(),
-        max_value=df["Date"].max().date()
+    flow_fig = px.bar(
+        flow_long,
+        x="Date",
+        y="Children",
+        color="Flow Category",
+        barmode="group",
+        color_discrete_sequence=["#a78bfa", "#60a5fa", "#fbbf24"],
+        template="plotly_dark"
     )
 
-    if isinstance(date_range, (tuple, list)):
-
-        if len(date_range) == 2:
-            start_date, end_date = date_range
-        else:
-            start_date = end_date = date_range[0]
-
-    else:
-        start_date = end_date = date_range
-
-    filtered_df = df[
-        (df["Date"].dt.date >= start_date)
-        & (df["Date"].dt.date <= end_date)
-    ].copy()
-
-    if filtered_df.empty:
-        st.warning("No records available for this date range.")
-        st.stop()
-
-    metric_options = [
-        "Total System Load",
-        "Children in CBP custody",
-        "Children in HHS Care",
-        "Children apprehended and placed in CBP custody*",
-        "Children transferred out of CBP custody",
-        "Children discharged from HHS Care"
-    ]
-
-    selected_metric = st.sidebar.selectbox(
-        "Select Metric",
-        metric_options
+    flow_fig.update_layout(
+        height=420,
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        hovermode="x unified"
     )
 
-    granularity = st.sidebar.selectbox(
-        "Select Analysis Period",
-        ["Daily", "Monthly", "Yearly"]
-    )
+    st.plotly_chart(flow_fig, use_container_width=True)
 
-    # COLUMN GROUPS
-    stock_columns = [
-        "Children in CBP custody",
-        "Children in HHS Care"
-    ]
+    st.divider()
 
-    flow_columns = [
-        "Children apprehended and placed in CBP custody*",
-        "Children transferred out of CBP custody",
-        "Children discharged from HHS Care"
-    ]
+    left, right = st.columns(2)
 
-    # DATASET OVERVIEW
-    st.subheader("Dataset Overview")
+    with left:
 
-    col1, col2 = st.columns(2)
+        st.markdown("### Average Daily Flow")
 
-    col1.metric("Total Records", len(df))
-    col2.metric("Filtered Records", len(filtered_df))
+        average_flow = filtered[flow_columns].mean().reset_index()
+        average_flow.columns = ["Flow Category", "Average Daily Count"]
 
-    # KEY PERFORMANCE INDICATORS
-    st.subheader("Key Performance Indicators")
+        average_flow["Flow Category"] = average_flow["Flow Category"].replace({
+            flow_columns[0]: "New CBP Apprehensions",
+            flow_columns[1]: "Transfers from CBP",
+            flow_columns[2]: "HHS Discharges"
+        })
 
-    col1, col2, col3, col4 = st.columns(4)
+        avg_fig = px.bar(
+            average_flow,
+            x="Average Daily Count",
+            y="Flow Category",
+            orientation="h",
+            text_auto=",.0f",
+            color="Flow Category",
+            color_discrete_sequence=["#a78bfa", "#60a5fa", "#fbbf24"],
+            template="plotly_dark"
+        )
 
-    col1.metric(
-        "Average System Load",
-        f"{filtered_df['Total System Load'].mean():,.0f}"
-    )
+        avg_fig.update_layout(
+            height=350,
+            paper_bgcolor="rgba(0,0,0,0)",
+            plot_bgcolor="rgba(0,0,0,0)",
+            showlegend=False
+        )
 
-    col2.metric(
-        "Maximum System Load",
-        f"{filtered_df['Total System Load'].max():,.0f}"
-    )
+        st.plotly_chart(avg_fig, use_container_width=True)
 
-    col3.metric(
-        "Average CBP Custody",
-        f"{filtered_df['Children in CBP custody'].mean():,.0f}"
-    )
+    with right:
 
-    col4.metric(
-        "Average HHS Care",
-        f"{filtered_df['Children in HHS Care'].mean():,.0f}"
-    )
+        st.markdown("### Transfer vs Discharge Difference")
 
-    # SELECTED METRIC TREND
-    st.subheader(f"{selected_metric} Trend")
+        difference = aggregate_flow(
+            filtered, ["Transfer–Discharge Difference"]
+        ).reset_index()
 
-    if selected_metric in flow_columns:
-        selected_method = "sum"
-    else:
-        selected_method = "mean"
+        diff_fig = px.bar(
+            difference,
+            x="Date",
+            y="Transfer–Discharge Difference",
+            color_discrete_sequence=["#2dd4bf"],
+            template="plotly_dark"
+        )
 
-    trend_df = aggregate_data(
-        filtered_df,
-        [selected_metric],
-        selected_method,
-        granularity
-    )
+        diff_fig.add_hline(y=0, line_dash="dash", line_color="#94a3b8")
 
-    st.line_chart(trend_df)
+        diff_fig.update_layout(
+            height=350,
+            paper_bgcolor="rgba(0,0,0,0)",
+            plot_bgcolor="rgba(0,0,0,0)"
+        )
 
-    # CBP VS HHS COMPARISON
-    st.subheader("CBP Custody vs HHS Care")
+        st.plotly_chart(diff_fig, use_container_width=True)
 
-    comparison_df = aggregate_data(
-        filtered_df,
-        stock_columns,
-        "mean",
-        granularity
-    )
+        st.caption(
+            "This is the difference between two separate flow measures, "
+            "not a complete net intake calculation."
+        )
 
-    st.line_chart(comparison_df)
-
-    # INTAKE, TRANSFER AND DISCHARGE ANALYSIS
-    st.subheader("Intake, Transfer and Discharge Analysis")
-
-    st.write(f"{granularity} Flow Analysis")
-
-    flow_chart_df = aggregate_data(
-        filtered_df,
-        flow_columns,
-        "sum",
-        granularity
-    )
-
-    st.line_chart(flow_chart_df)
-
-    # AVERAGE DAILY FLOW
-    st.write("Average Daily Flow")
-
-    flow_summary = (
-        filtered_df[flow_columns]
-        .mean()
-        .reset_index()
-    )
-
-    flow_summary.columns = [
-        "Flow Category",
-        "Average Daily Count"
-    ]
-
-    st.bar_chart(
-        flow_summary.set_index("Flow Category")
-    )
-
-    st.subheader("Flow Summary")
+    st.markdown("### Flow Summary")
 
     st.dataframe(
-        flow_summary,
-        use_container_width=True
+        average_flow.round(2),
+        use_container_width=True,
+        hide_index=True
     )
 
-    # NET INTAKE PRESSURE
-    st.subheader("Net Intake Pressure")
 
-    filtered_df["Net Intake Pressure"] = (
-        filtered_df["Children transferred out of CBP custody"]
-        - filtered_df["Children discharged from HHS Care"]
+# =====================================================
+# TAB 3: DATA EXPLORER
+# =====================================================
+with tab3:
+
+    st.markdown('<div class="section-title">📋 Data Explorer</div>', unsafe_allow_html=True)
+
+    st.markdown(
+        '<div class="section-subtitle">Search, inspect and download the filtered dataset.</div>',
+        unsafe_allow_html=True
     )
 
-    pressure_df = aggregate_data(
-        filtered_df,
-        ["Net Intake Pressure"],
-        "sum",
-        granularity
+    search = st.text_input(
+        "🔍 Search records",
+        placeholder="Enter a value to search..."
     )
 
-    st.line_chart(pressure_df)
+    display_data = filtered.copy()
 
-    # FILTERED DATASET
-    st.subheader("Filtered Dataset")
+    if search:
+        mask = display_data.astype(str).apply(
+            lambda col: col.str.contains(search, case=False, na=False)
+        ).any(axis=1)
+
+        display_data = display_data[mask]
+
+    st.caption(f"Showing {len(display_data):,} records")
 
     st.dataframe(
-        filtered_df,
-        use_container_width=True
+        display_data,
+        use_container_width=True,
+        hide_index=True,
+        height=450
     )
 
-    # DOWNLOAD FILTERED DATA
-    csv_data = filtered_df.to_csv(index=False)
+    csv = filtered.to_csv(index=False).encode("utf-8")
 
     st.download_button(
-        label="Download Filtered Dataset",
-        data=csv_data,
-        file_name="Filtered_System_Capacity_Data.csv",
+        "⬇️ Download Filtered Dataset",
+        data=csv,
+        file_name="System_Capacity_Filtered_Data.csv",
         mime="text/csv"
     )
 
-except Exception as e:
 
-    st.error(f"Unable to load dataset: {e}")
+# ---------------- FOOTER ----------------
+st.divider()
+
+st.markdown("""
+<div style="text-align:center;color:#71839e;padding:15px;font-size:13px;">
+    SYSTEM CAPACITY & CARE LOAD ANALYTICS<br>
+    Interactive Data Analytics Dashboard
+</div>
+""", unsafe_allow_html=True)
