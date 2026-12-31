@@ -49,32 +49,40 @@ st.markdown("""
     background-color: #0b1120;
     color: #e5e7eb;
 }
+
 [data-testid="stSidebar"] {
     background-color: #111827;
 }
+
 .block-container {
     padding-top: 2rem;
     padding-bottom: 2rem;
     max-width: 1500px;
 }
+
 h1, h2, h3 {
     color: #f8fafc !important;
 }
+
 p, label {
     color: #cbd5e1;
 }
+
 [data-testid="stMetric"] {
     background: #172238;
     border: 1px solid #263650;
     padding: 18px;
     border-radius: 12px;
 }
+
 [data-testid="stMetricLabel"] {
     color: #94a3b8 !important;
 }
+
 [data-testid="stMetricValue"] {
     color: #f8fafc !important;
 }
+
 .stButton button,
 .stDownloadButton button,
 .stFormSubmitButton button {
@@ -83,6 +91,7 @@ p, label {
     border-radius: 8px;
     border: none;
 }
+
 hr {
     border-color: #263650;
 }
@@ -203,7 +212,7 @@ minimum_date = df["Date"].min().date()
 maximum_date = df["Date"].max().date()
 
 # ==================================================
-# SIDEBAR FILTERS WITH APPLY BUTTON
+# SIDEBAR FILTERS
 # ==================================================
 
 st.sidebar.title("⚙️ Dashboard Filters")
@@ -273,6 +282,7 @@ if apply_filters:
         st.sidebar.success("Filters applied successfully!")
 
 # Use only applied filter values
+
 filters = st.session_state.applied_filters
 
 start_date = filters["start_date"]
@@ -295,6 +305,8 @@ if filtered_df.empty:
         "Please apply another date range."
     )
     st.stop()
+
+filtered_df = filtered_df.sort_values("Date").reset_index(drop=True)
 
 # ==================================================
 # DATA AGGREGATION
@@ -338,36 +350,99 @@ c3.metric(
 st.divider()
 
 # ==================================================
-# KEY PERFORMANCE INDICATORS
+# FIVE PROJECT KEY PERFORMANCE INDICATORS
 # ==================================================
 
-st.subheader("📌 Key Performance Indicators")
+st.subheader("📌 Five Key Performance Indicators")
 
-avg_load = filtered_df["Total System Load"].mean()
-max_load = filtered_df["Total System Load"].max()
-avg_cbp = filtered_df["Children in CBP custody"].mean()
-avg_hhs = filtered_df["Children in HHS Care"].mean()
+# KPI 1: Total Children Under Care
+latest_record = filtered_df.iloc[-1]
 
-k1, k2, k3, k4 = st.columns(4)
+total_children_under_care = (
+    latest_record["Children in CBP custody"]
+    + latest_record["Children in HHS Care"]
+)
+
+# KPI 2: Net Intake Pressure
+net_intake_pressure = (
+    filtered_df["Children transferred out of CBP custody"].sum()
+    - filtered_df["Children discharged from HHS Care"].sum()
+)
+
+# KPI 3: Care Load Volatility Index
+hhs_mean = filtered_df["Children in HHS Care"].mean()
+hhs_std = filtered_df["Children in HHS Care"].std()
+
+care_load_volatility = (
+    (hhs_std / hhs_mean) * 100
+    if hhs_mean != 0 and not pd.isna(hhs_std)
+    else 0
+)
+
+# KPI 4: Backlog Accumulation Rate
+first_hhs = filtered_df.iloc[0]["Children in HHS Care"]
+last_hhs = filtered_df.iloc[-1]["Children in HHS Care"]
+
+elapsed_days = (
+    filtered_df["Date"].max() - filtered_df["Date"].min()
+).days
+
+backlog_accumulation_rate = (
+    (last_hhs - first_hhs) / elapsed_days
+    if elapsed_days > 0
+    else 0
+)
+
+# KPI 5: Discharge Offset Ratio
+total_transfers = (
+    filtered_df["Children transferred out of CBP custody"].sum()
+)
+
+total_discharges = (
+    filtered_df["Children discharged from HHS Care"].sum()
+)
+
+discharge_offset_ratio = (
+    (total_discharges / total_transfers) * 100
+    if total_transfers != 0
+    else 0
+)
+
+# Display KPI cards
+
+k1, k2, k3, k4, k5 = st.columns(5)
 
 k1.metric(
-    "Average System Load",
-    f"{avg_load:,.0f}"
+    "Total Children Under Care",
+    f"{total_children_under_care:,.0f}"
 )
 
 k2.metric(
-    "Maximum System Load",
-    f"{max_load:,.0f}"
+    "Net Intake Pressure",
+    f"{net_intake_pressure:,.0f}"
 )
 
 k3.metric(
-    "Average CBP Custody",
-    f"{avg_cbp:,.0f}"
+    "Care Load Volatility",
+    f"{care_load_volatility:.2f}%"
 )
 
 k4.metric(
-    "Average HHS Care",
-    f"{avg_hhs:,.0f}"
+    "Backlog Accumulation Rate",
+    f"{backlog_accumulation_rate:.2f}/day"
+)
+
+k5.metric(
+    "Discharge Offset Ratio",
+    f"{discharge_offset_ratio:.2f}%"
+)
+
+st.caption(
+    "KPI values are calculated using the selected date range. "
+    "Net Intake Pressure = Transfers − Discharges. "
+    "Care Load Volatility = Standard Deviation / Mean × 100. "
+    "Backlog Accumulation Rate = Change in HHS Care / Elapsed Days. "
+    "Discharge Offset Ratio = Discharges / Transfers × 100."
 )
 
 st.divider()
@@ -538,7 +613,7 @@ fig5.add_trace(
         x=filtered_df["Date"],
         y=filtered_df["Total System Load"],
         mode="lines",
-        name="Daily System Load"
+        name="System Load"
     )
 )
 
@@ -547,7 +622,7 @@ fig5.add_trace(
         x=filtered_df["Date"],
         y=filtered_df["7-Day Average"],
         mode="lines",
-        name="7-Day Moving Average"
+        name="7-Observation Moving Average"
     )
 )
 
